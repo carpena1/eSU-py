@@ -103,6 +103,12 @@ def check(example):
                      if (MAT / f"{example}_FacSample{e}").exists()), None)
     fac_names, sample = read_table(sam_path)
     sections = read_measures(MAT / f"{example}_EE_Measures.txt")
+    # Nominal factors: EE_SenMea_Calc.m uses |EE| (the category order has no meaning)
+    try:
+        nominal = [f["dist"] == "Nominal" for f in esu.read_factors(MAT / f"{example}.fac")]
+    except ValueError as e:     # e.g. SpCase.fac: MATLAB misreads it too, no |EE| there
+        print(f"  note: {e}\n  -> |EE| for Nominal factors not applied")
+        nominal = None
 
     # Some examples ship several alternative output files (different model runs);
     # only one reproduces the committed EE_Measures.txt. Try each, keep the best.
@@ -115,7 +121,7 @@ def check(example):
             ref = sections[oname]
             ref_mus = np.array([ref[n][0] for n in fac_names])
             ref_sig = np.array([ref[n][2] for n in fac_names])
-            EE = esu.elementary_effects(sample, outv[:, ci], p) * eemul
+            EE = esu.elementary_effects(sample, outv[:, ci], p, eemul, nominal)
             mu_star, mu, sigma = esu.ee_measures(EE)
             rel_mus, rel_sig = _rel(mu_star, ref_mus), _rel(sigma, ref_sig)
             rank_ok = np.allclose(np.sort(mu_star)[::-1], np.sort(ref_mus)[::-1], rtol=2e-3, atol=1e-9)

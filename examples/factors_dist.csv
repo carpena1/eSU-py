@@ -1,0 +1,7 @@
+name,dist,lo,hi,p1,p2,p3,p4,values,weights
+Ks,Log10Uniform,1,50,,,,,,
+porosity,Normal,,,0.40,0.03,,,,
+CN,Triangular,60,90,75,,,,,
+slope,Beta,0.01,0.10,2,3,,,,
+soil,Nominal,,,,,,,1;2;3,
+dummy,Uniform,0,1,,,,,,

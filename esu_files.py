@@ -7,7 +7,7 @@ Use it when your model is NOT written in Python (Fortran, R, Excel, a GUI ...).
 Step 1  make the sample:
         python esu_files.py sample factors.csv --p 8 --r 16 --seed 1
         -> esu_sample.csv   (real units, one row per model run)
-        -> esu_design.json  (p, r, factor names and ranges; used by step 3)
+        -> esu_design.json  (p, r, the factors; used by step 3)
 Step 2  run your model once for each row of esu_sample.csv, in the same order,
         and save esu_outputs.csv (header row, one column per model output).
 Step 3  compute the sensitivity measures and the plots:
@@ -15,6 +15,8 @@ Step 3  compute the sensitivity measures and the plots:
         -> EE_Measures.txt, EE_raw_<output>.csv, EE_<output>.png
 
 factors.csv has a header row and one row per factor:  name,lo,hi
+(uniform ranges). For other distributions add the columns dist, p1..p4, values,
+weights, or give a MATLAB/SimLab .fac file instead (see the user guide).
 Needs esu.py in the same folder, in the parent folder, or on PYTHONPATH.
 See docs/eSU_Python_Guide.md for the full description.
 """
@@ -33,26 +35,6 @@ except ImportError:                                   # esu.py one folder up
     import esu
 
 
-def read_factors(path):
-    # utf-8-sig: accept the byte-order mark that Excel writes in "CSV UTF-8" files
-    with open(path, newline="", encoding="utf-8-sig") as fh:
-        rd = csv.DictReader(fh)
-        rd.fieldnames = [f.strip().lower() for f in rd.fieldnames or []]
-        if not {"name", "lo", "hi"} <= set(rd.fieldnames):
-            sys.exit(f"{path}: the first row must be the header name,lo,hi "
-                     f"(found: {','.join(rd.fieldnames)})")
-        rows = [r for r in rd if (r.get("name") or "").strip()]
-    if not rows:
-        sys.exit(f"{path}: no factor rows found")
-    names = [r["name"].strip() for r in rows]
-    lo = [float(r["lo"]) for r in rows]
-    hi = [float(r["hi"]) for r in rows]
-    for n, a, b in zip(names, lo, hi):
-        if not b > a:
-            sys.exit(f"factor {n}: hi ({b}) must be larger than lo ({a})")
-    return names, lo, hi
-
-
 def read_table(path):
     """(header, values[n x c]) from a CSV file with a header row.
     Empty cells and text such as 'nan' or 'NA' become NaN (a failed run)."""
@@ -69,16 +51,30 @@ def read_table(path):
 
 
 def cmd_sample(a):
-    names, lo, hi = read_factors(a.factors)
+    try:
+        factors = esu.read_factors(a.factors)
+    except ValueError as e:
+        sys.exit(str(e))
+    except IndexError:                                # .fac file ends too early
+        sys.exit(f"{a.factors}: the file ends before all factors are read")
+    names = [f["name"] for f in factors]
     d = len(names)
+    m = esu.r_multiple(factors, a.p)
+    if a.r % m:
+        sys.exit(f"--r must be a multiple of {m} for these factors (p and the "
+                 f"category pairs of Nominal/UDiscrete factors); try --r {m * -(-a.r // m)}")
     rng = np.random.default_rng(a.seed)
     unit = esu.esu_sample(d, a.r, a.p, rng)
-    real = esu.map_uniform(unit, lo, hi)
+    real, ee_mul, nominal = esu.map_sample(unit, factors, a.p, rng)
     out = Path(a.out)
     np.savetxt(out, real, delimiter=",", header=",".join(names), comments="",
                fmt="%.10g")
-    design = dict(p=a.p, r=a.r, d=d, seed=a.seed, names=names, lo=lo, hi=hi,
+    design = dict(p=a.p, r=a.r, d=d, seed=a.seed, names=names, factors=factors,
                   sample=out.name)
+    if nominal.any():
+        design["nominal"] = [n for n, k in zip(names, nominal) if k]
+    if np.any(ee_mul != 1):
+        design["ee_mul"] = ee_mul.round(10).tolist()
     Path(a.design).write_text(json.dumps(design, indent=2))
     print(f"{a.r} trajectories x {d + 1} points = {real.shape[0]} model runs")
     print(f"wrote {out} and {a.design}")
@@ -87,6 +83,8 @@ def cmd_sample(a):
 def cmd_analyze(a):
     design = json.loads(Path(a.design).read_text())
     p, names = design["p"], design["names"]
+    ee_mul = design.get("ee_mul")                     # only for UDiscrete > 2 values
+    nominal = [n in design.get("nominal", []) for n in names]
     s_names, sample = read_table(a.sample or design["sample"])
     o_names, outs = read_table(a.outputs)
     if s_names != names:
@@ -99,7 +97,7 @@ def cmd_analyze(a):
     for k, oname in enumerate(o_names):
         Y = outs[:, k]
         nbad = int(np.sum(~np.isfinite(Y)))
-        EE = esu.elementary_effects(sample, Y, p)
+        EE = esu.elementary_effects(sample, Y, p, ee_mul, nominal)
         mu_star, mu, sigma = esu.ee_measures(EE)
         report += [oname, esu.format_measures(names, mu_star, mu, sigma), "-" * 49]
         with open(f"EE_raw_{oname}.csv", "w", newline="") as fh:
@@ -121,7 +119,8 @@ def main():
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("sample", help="make the eSU sample")
-    s.add_argument("factors", help="CSV with columns name,lo,hi")
+    s.add_argument("factors", help="factor file: CSV (name,lo,hi[,dist,p1..p4,values,"
+                   "weights]) or MATLAB/SimLab .fac")
     s.add_argument("--p", type=int, default=8, help="grid levels, even (default 8)")
     s.add_argument("--r", type=int, default=16,
                    help="trajectories, even and a multiple of p (default 16)")

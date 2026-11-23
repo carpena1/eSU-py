@@ -1,0 +1,38 @@
+Default Truncations:
+0.001	0.999
+
+6 Distributions:
+Log10Uniform
+Ks
+
+1	1
+1	50	1
+
+Normal
+porosity
+
+1	0.40	0.03	0.001	0.999
+
+Triangular
+CN
+
+1	60	75	90
+
+Beta
+slope
+
+1	2	3	0.01	0.10
+
+Nominal
+soil
+
+1	3
+1	2	0.3333
+2	3	0.3334
+3	4	0.3333
+
+Uniform
+dummy
+
+1	1
+0	1	1

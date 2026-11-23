@@ -45,7 +45,9 @@ itself is one file, `esu.py`. The other files are examples, tests and this guide
 | `esu.py` | The program (a Python module). All the functions are in this file. |
 | `esu_files.py` | A ready-to-use script for models outside Python. It reads and writes CSV files (Section 5). |
 | `examples/example_gfunction.py` | Example A: a complete analysis of a model written in Python (Section 4). |
+| `examples/example_bungee.py` | The same for the bungee-jump model (Saltelli et al., 2004), with factors from `make_factor` (Section 8.1). |
 | `examples/factors.csv` | Example B: an example factor table for `esu_files.py`. |
+| `examples/factors_dist.csv`, `.fac` | Example factor tables with other distributions (Section 8.1), in CSV and MATLAB `.fac` format. |
 | `examples/demo_external_model.py` | Example B: a stand-in for an external model. |
 | `docs/eSU_Python_Guide.md`, `.pdf` | This guide. `docs/build_pdf.sh` rebuilds the PDF. |
 | `tests/test_esu.py` | Tests of the sampler and of the EE calculation (Section 11). |
@@ -55,8 +57,9 @@ itself is one file, `esu.py`. The other files are examples, tests and this guide
 
 ## 2.2 Installation
 
-You need Python 3 (3.10 or newer is a safe choice), **numpy** (1.24 or newer) and
-**matplotlib** (3.6 or newer).
+You need Python 3 (3.10 or newer is a safe choice), **numpy** (1.24 or newer),
+**matplotlib** (3.6 or newer) and **scipy** (1.10 or newer). The program uses scipy
+only for the Beta and Gamma distributions.
 
 1. Install Python 3 from <https://www.python.org> (or use Anaconda).
 2. Get the program. With git:
@@ -82,7 +85,7 @@ You need Python 3 (3.10 or newer is a safe choice), **numpy** (1.24 or newer) an
 
    On Windows: `venv\Scripts\activate`.
 
-6. Install the two packages:
+6. Install the packages:
 
    ```bash
    pip install -r requirements.txt
@@ -106,9 +109,11 @@ folder one level up.
 
 ## 3.1 Factors, levels and the unit scale
 
-You give each factor $i$ a range $[lo_i, hi_i]$ with a **uniform** distribution.
-The program works on the **unit scale**: it maps each range to [0, 1]. On this
-scale each factor can take $p$ equally spaced **levels**:
+You give each factor $i$ a distribution. The simplest one is a range
+$[lo_i, hi_i]$ with a **uniform** distribution (Section 8.1 lists the others).
+The program works on the **unit scale**: it maps each range to [0, 1]. For other
+distributions, the unit value is a cumulative probability. On this scale each
+factor can take $p$ equally spaced **levels**:
 
 $$ x \in \left\{0, \tfrac{1}{p-1}, \tfrac{2}{p-1}, \ldots, 1\right\} $$
 
@@ -274,6 +279,10 @@ dummy,0,1
 > be zero (or close to zero). Factors with a $\mu^*$ near the dummy value are
 > negligible.
 
+For factors that are not uniform (normal, log-normal, triangular, discrete,
+categorical, …), add the columns `dist`, `p1` … `p4`, `values` and `weights`,
+or use a `.fac` file from the MATLAB package. Section 8.1 explains both.
+
 ## 5.2 Step 2: make the sample
 
 ```bash
@@ -284,13 +293,13 @@ The program writes two files:
 
 - `esu_sample.csv`: the factor values in real units. It has one row per model
   run ($N = r(d+1)$ rows) and one column per factor.
-- `esu_design.json`: $p$, $r$, the factor names and the ranges. Step 4 reads
-  this file. Do not change it.
+- `esu_design.json`: $p$, $r$ and the factors with their distributions. Step 4
+  reads this file. Do not change it.
 
 | Option | Default | Meaning |
 |---|---|---|
 | `--p` | 8 | Number of levels. Must be even. |
-| `--r` | 16 | Number of trajectories. Must be a multiple of `p`. |
+| `--r` | 16 | Number of trajectories. Must be a multiple of `p` (and, with categorical factors, of a larger number: Section 8.1). |
 | `--seed` | none | Random seed. The same seed gives the same sample. Without a seed, each call gives a new sample. |
 | `--out` | `esu_sample.csv` | Name of the sample file. |
 | `--design` | `esu_design.json` | Name of the design file. |
@@ -348,7 +357,7 @@ The cost of the analysis is $N = r\,(d+1)$ model runs. So $r$ sets the cost.
 | Choice | Rule | Common start value |
 |---|---|---|
 | $p$ (levels) | Even number, 4 to 16 | 8 |
-| $r$ (trajectories) | Even and a multiple of $p$ | 16 to 32 (more for many factors or a noisy model) |
+| $r$ (trajectories) | Even and a multiple of $p$; with Nominal or UDiscrete factors of more than 2 values, a multiple of `esu.r_multiple(factors, p)` (Section 8.1) | 16 to 32 (more for many factors or a noisy model) |
 
 Example: 20 factors, $p = 8$, $r = 16$ gives $16 \times 21 = 336$ runs.
 
@@ -431,18 +440,122 @@ The results agree with the known answer:
 
 # 8. Practical tips
 
-## 8.1 Factors that are not uniform
+## 8.1 Factor distributions
 
-`esu.py` supports **uniform** ranges only.
+The program has the 14 distributions of the MATLAB Sampler/Mapper, with the
+same formulas. It maps each unit value $u$ to a real value:
 
-For a factor that spans orders of magnitude (for example a hydraulic
-conductivity from 0.1 to 100), sample its logarithm:
+- **Continuous distributions.** $u$ is a cumulative probability. The real value
+  is $x = F^{-1}(u)$, where $F$ is the cumulative distribution function (CDF).
+  A distribution with an infinite tail is **truncated**: the program first moves
+  $u$ into $[P_{lo}, P_{hi}]$, for example $[0.001, 0.999]$.
+- **Discrete distributions.** $u$ selects one of the values (see below).
 
-1. Use the factor `log10_Ks` with the range $[\log_{10} 0.1, \log_{10} 100] = [-1, 2]$.
-2. In your model (or before you run it), use `Ks = 10**log10_Ks`.
+### Distributions and their parameters
 
-For other distributions (normal, triangular, discrete, categorical), use the
-MATLAB package (Section 10).
+In `factors.csv`, give the distribution in the column `dist` and its
+parameters in the other columns. Leave the other cells empty.
+
+| `dist` | Columns | Meaning |
+|---|---|---|
+| `Uniform` | `lo`, `hi` | Uniform between `lo` and `hi`. This is the default when `dist` is empty. |
+| `LogUniform`, `Log10Uniform` | `lo`, `hi` (> 0) | Uniform in $\log x$. Use it for factors that span orders of magnitude (for example a conductivity from 0.1 to 100). Both names give the same values. |
+| `Normal` | `p1` = mean, `p2` = standard deviation, `p3`, `p4` = truncation probabilities | `p3`, `p4` default to 0.001 and 0.999. |
+| `LogNormal` | `p1`, `p2` = mean and standard deviation **of** $\ln x$; `p3`, `p4` as for `Normal` | $\ln x$ is normal. |
+| `Exponential` | `p1` = rate $\lambda$, `p2` = shift, `p3` = upper truncation probability | Mean $1/\lambda$ + shift. Shift default 0; `p3` default 0.999. |
+| `Weibull` | `p1` = shape, `p2` = scale, `p3` = shift, `p4` = upper truncation probability | |
+| `Gamma` | `p1` = shape, `p2` = rate $\lambda$ (scale $= 1/\lambda$), `p3` = shift, `p4` = upper truncation probability | Needs scipy. |
+| `Beta` | `p1` = $\alpha$, `p2` = $\beta$, `lo`, `hi` | Beta($\alpha$, $\beta$) moved to $[lo, hi]$. Needs scipy. |
+| `Triangular` | `lo`, `hi`, `p1` = peak (mode) | Truncated at 0.001 and 0.999, as in MATLAB. |
+| `Constant` | `p1` = value | The factor does not change. Its $\mu^*$ is 0. |
+| `Nominal` | `values`, for example `1;2;3` | Categories without an order (for example soil type or land use). Equal probability. |
+| `UDiscrete` | `values` | Ordered values with equal probability (for example 1, 2, 3 storms). |
+| `NUDiscrete` | `values`, `weights`, for example `0.2;0.3;0.5` | Values with their probabilities. The weights must add up to 1. |
+
+The names of the distributions are not case-sensitive. A file with only the
+columns `name,lo,hi` still works: all the factors are then uniform.
+
+The file `examples/factors_dist.csv` uses six distributions:
+
+```text
+name,dist,lo,hi,p1,p2,p3,p4,values,weights
+Ks,Log10Uniform,1,50,,,,,,
+porosity,Normal,,,0.40,0.03,,,,
+CN,Triangular,60,90,75,,,,,
+slope,Beta,0.01,0.10,2,3,,,,
+soil,Nominal,,,,,,,1;2;3,
+dummy,Uniform,0,1,,,,,,
+```
+
+Try it from `examples/` (the `soil` factor needs $r$ = 24, see below):
+
+```bash
+python ../esu_files.py sample factors_dist.csv --p 8 --r 24 --seed 1
+python demo_external_model.py
+python ../esu_files.py analyze
+```
+
+### MATLAB `.fac` files
+
+`esu_files.py` also reads the `.fac` files of the MATLAB package (and of SimLab)
+without change:
+
+```bash
+python ../esu_files.py sample factors_dist.fac --p 8 --r 24 --seed 1
+```
+
+`examples/factors_dist.fac` has the same factors as `factors_dist.csv`, and it
+gives the same sample. In a `.fac` file, a `Uniform`, `LogUniform` or
+`Log10Uniform` factor can have several intervals, each with a weight
+(probability). The CSV file has one interval only.
+
+### Discrete and categorical factors
+
+- `NUDiscrete`, and `Nominal` or `UDiscrete` with 2 values: the unit scale is
+  cut into parts with the probabilities of the values. $u$ selects the part.
+- `Nominal` and `UDiscrete` with **more than 2 values** use **pairs** of
+  values, as in the MATLAB package. Each trajectory gets one pair. The factor
+  has the first value before its step and the second value after it. The
+  pairs, and the same pairs in the opposite direction, are used the same number
+  of times. `Nominal` uses all the pairs of categories. `UDiscrete` uses pairs
+  that are about half of the range apart.
+
+This has three consequences:
+
+1. **$r$ must be a multiple of a larger number.** The number is the least
+   common multiple of $p$ and the number of pairs of each such factor. A
+   `Nominal` factor with $n$ values has $n(n-1)/2$ pairs. A `UDiscrete` factor
+   has $n$ pairs ($n$ even) or $2n$ pairs ($n$ odd). For example, $p = 8$ and a
+   3-category soil factor need $r$ = 24, 48, …. `esu_files.py` tells you the
+   number; in Python, use `esu.r_multiple(factors, p)`.
+2. **`UDiscrete` effects are scaled.** The program multiplies each elementary
+   effect by $\Delta / (\lvert j-k \rvert/(n-1))$, where $j$ and $k$ are the
+   positions of the two values in the list. So the effect is on the same scale
+   as the effect of a continuous factor. (These are the multipliers in the
+   MATLAB file `*_FacSamChar.txt`.)
+3. **`Nominal` effects are used as $\lvert EE \rvert$.** The categories have no
+   order, so the sign of the effect has no meaning. For these factors
+   $\mu = \mu^*$, and the Monotonic flag is always `Y`: do not use it.
+
+### In Python
+
+```python
+factors = esu.read_factors("factors_dist.csv")      # or a .fac file
+# or: factors = [esu.make_factor("Ks", "Log10Uniform", lo=1, hi=50),
+#                esu.make_factor("soil", "Nominal", values=[1, 2, 3]), ...]
+names = [f["name"] for f in factors]
+p = 8
+r = esu.r_multiple(factors, p)                       # smallest valid r (or a multiple)
+rng = np.random.default_rng(1)
+unit = esu.esu_sample(len(factors), r, p, rng)
+real, ee_mul, nominal = esu.map_sample(unit, factors, p, rng)
+Y = np.array([model(row) for row in real])
+EE = esu.elementary_effects(real, Y, p, ee_mul, nominal)
+```
+
+Give the **real** sample (not the unit sample) to `elementary_effects`, together
+with `ee_mul` and `nominal`. For uniform factors only, the code of Section 4
+(with `map_uniform`) gives the same result.
 
 ## 8.2 More than one output
 
@@ -526,6 +639,11 @@ from call to call.
 |---|---|
 | `esu_sample(d, r, p, rng=None)` | The eSU sample on the unit scale: an array with $r(d+1)$ rows and $d$ columns. Rows $k(d+1)$ to $k(d+1)+d$ are trajectory $k$. Raises `ValueError` if $r$ is odd or not a multiple of $p$. |
 | `map_uniform(unit, lo, hi)` | The sample in real units: `lo + (hi - lo) * unit`, for each column. |
+| `map_sample(unit, factors, p, rng=None)` | `(real, ee_mul, nominal)` for any distributions (Section 8.1): the sample in real units, the $d \times r$ effect multipliers, and a `True`/`False` array that marks the `Nominal` factors. Raises `ValueError` if $r$ is not a multiple of `r_multiple(factors, p)`. |
+| `make_factor(name, dist="Uniform", lo, hi, p1, p2, p3, p4, values, weights)` | One factor (a dict). The arguments are the columns of Section 8.1. Raises `ValueError` for a missing or wrong parameter. |
+| `read_factors(path)` | The list of factors from a CSV file or a MATLAB `.fac` file (`read_factors_csv`, `read_fac`). |
+| `r_multiple(factors, p)` | The number that $r$ must be a multiple of: $p$, or larger with `Nominal`/`UDiscrete` factors of more than 2 values. |
+| `map_factor(u, f)` | The real values of one factor `f` for unit values `u` (no pairs; used by `map_sample`). |
 | `esu_delta(p)` | The step $\Delta = p/(2(p-1))$. |
 | `esu_levels(p)` | The $p$ grid levels $0, 1/(p-1), \ldots, 1$. |
 
@@ -538,7 +656,7 @@ moves), `esu_traj(base_row, order, p)` (one trajectory).
 
 | Function | Returns |
 |---|---|
-| `elementary_effects(sample, Y, p)` | The EE matrix: $d$ rows (factors) and $r$ columns (trajectories). `sample` can be on the unit or the real scale (the program uses only the direction of each step). `Y` has one value per sample row, in the same order. Non-finite `Y` values give `NaN` effects. |
+| `elementary_effects(sample, Y, p, ee_mul=None, nominal=None)` | The EE matrix: $d$ rows (factors) and $r$ columns (trajectories). `sample` can be on the unit or the real scale (the program uses only the direction of each step); with discrete factors use the real scale. `Y` has one value per sample row, in the same order. `ee_mul` and `nominal` come from `map_sample` (Section 8.1). A factor that does not change gets EE = 0. Non-finite `Y` values give `NaN` effects. |
 | `ee_measures(EE)` | The arrays `mu_star`, `mu`, `sigma`, one value per factor. `NaN` effects are ignored. |
 | `monotonic_mask(mu_star, mu)` | `True` where $\mu^* = \lvert\mu\rvert$. |
 | `format_measures(labels, mu_star, mu, sigma)` | The measures table as text (Section 7.1). |
@@ -559,16 +677,22 @@ Draws the two screening plots of Section 7.2 and saves them to `out_png`.
 
 The Python program gives the same measures as the MATLAB package (Khare and
 Muñoz-Carpena, 2022) for the same sample and outputs. The test
-`tests/validate_esu.py` compares them on a MATLAB example; the relative
+`tests/validate_esu.py` compares them on the four MATLAB examples (with
+uniform, normal, log-normal, nominal and discrete factors); the relative
 difference of $\mu^*$ and $\sigma$ is about $3\times10^{-5}$, and the factor
-order is the same. (To run it, get the MATLAB package and set the environment
-variable `ESU_MATLAB_DIR` to its `EE_Sensitivity_Measures` folder.) The differences are:
+order is the same. The distribution mapping gives the same values as the
+MATLAB samples. (To run the test, get the MATLAB package and set the
+environment variable `ESU_MATLAB_DIR` to its `EE_Sensitivity_Measures` folder.)
+The differences are:
 
 | Topic | MATLAB package | `esu.py` |
 |---|---|---|
-| Distributions | Uniform, log-uniform, normal, triangular, discrete, categorical | Uniform only (Section 8.1) |
+| Distributions | 14 distributions (Section 8.1) | The same 14, with the same formulas |
 | Samplers | eSU and other trajectory samplers, radial eSU | eSU trajectories only |
-| Input | `.fac` factor file | Python lists, or `factors.csv` with `esu_files.py` |
+| Input | `.fac` factor file | `.fac` file, `factors.csv` (Section 8.1), or Python lists |
+| Order of the factor steps | The same order (factor 1, 2, …) in every trajectory | A random order in each trajectory |
+| Categorical pairs | The change of category is copied from earlier trajectories | The change is at each trajectory's own step for that factor (the same result when the order is the same) |
+| $r$ with categorical factors | Changed automatically | You choose it; the program tells you the valid multiple |
 | Time series measures and plots | Yes | No (Section 8.2) |
 | Samples | Random | Random, with the same properties (not the same numbers) |
 | Plot confidence intervals | Bootstrap, BCa | Bootstrap, percentile (the measures are exact; only the error bars differ a little) |
@@ -581,15 +705,22 @@ To check the program, run the tests from the `eSU-py/` folder:
 python tests/test_esu.py
 ```
 
-The five tests check that:
+The nine tests check that:
 
 1. each level is a start value the same number of times (eSU uniformity),
 2. the sample has the right size and stays in [0, 1],
 3. each step moves exactly one factor by $\Delta$, and each factor moves once per trajectory,
 4. `map_uniform` maps 0 to `lo` and 1 to `hi`,
-5. for a linear model, $\mu^*$ is the true effect and $\sigma = 0$.
+5. for a linear model, $\mu^*$ is the true effect and $\sigma = 0$,
+6. the `.fac` reader and the CSV reader give the same 14 factors,
+7. each continuous distribution gives the inverse CDF of scipy, and the
+   weighted intervals and `NUDiscrete` values are correct,
+8. for `Nominal` and `UDiscrete` factors, each step still moves one factor, the
+   pairs are used equally, and the effect multipliers are correct,
+9. for a linear model, a `UDiscrete` factor gives the true effect, a `Nominal`
+   factor gives $\lvert EE \rvert$, and a `Constant` factor gives 0.
 
-All five must show `PASS`.
+All nine must show `PASS`.
 
 # 12. How to cite
 

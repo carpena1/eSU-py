@@ -9,7 +9,9 @@ Morris SU MATLAB package (Khare and Muñoz-Carpena, 2022).
 
 The program:
 
-1. makes the eSU sample of factor values for your model runs,
+1. makes the eSU sample of factor values for your model runs, with the 14 factor
+   distributions of the MATLAB package (uniform, log-uniform, normal, log-normal,
+   triangular, beta, gamma, exponential, Weibull, constant, discrete, categorical),
 2. calculates the sensitivity measures μ\*, μ and σ from your model outputs,
 3. draws the μ\*–σ and μ–σ screening plots.
 
@@ -22,7 +24,7 @@ Your model can be a Python function or any external program (Fortran, R, Excel, 
 
 ## Install
 
-You need Python 3 (3.10 or newer), numpy and matplotlib.
+You need Python 3 (3.10 or newer), numpy, matplotlib and scipy.
 
 ```bash
 git clone https://github.com/carpena1/eSU-py.git
@@ -68,13 +70,18 @@ python ../esu_files.py analyze                                   # -> EE_Measure
 with your own model runs: one output row for each row of `esu_sample.csv`, in the
 same order.
 
+**Other distributions:** add the columns `dist,p1,p2,p3,p4,values,weights` to the
+factor file (see [examples/factors_dist.csv](examples/factors_dist.csv)), or give a
+MATLAB/SimLab `.fac` file instead. The user guide (Section 8.1) lists all the
+distributions and their parameters.
+
 ## Repository contents
 
 | Path | Contents |
 |------|----------|
 | `esu.py` | The program: eSU sampler, EE measures, screening plots |
 | `esu_files.py` | Command-line driver for external models (CSV in, CSV/TXT/PNG out) |
-| `examples/` | Example A (`example_gfunction.py`), Example B (`factors.csv`, `demo_external_model.py`) |
+| `examples/` | Example A (`example_gfunction.py`, `example_bungee.py`), Example B (`factors.csv`, `demo_external_model.py`), other distributions (`factors_dist.csv`, `factors_dist.fac`) |
 | `docs/` | User guide (Markdown + PDF), figures, `build_pdf.sh` to rebuild the PDF |
 | `tests/` | `test_esu.py` (structural tests), `validate_esu.py` (vs MATLAB), `validate_salib.py` (vs SALib) |
 
@@ -84,7 +91,7 @@ same order.
 python tests/test_esu.py
 ```
 
-All five tests must show `PASS`. The two validation scripts need the packages in
+All nine tests must show `PASS`. The two validation scripts need the packages in
 `requirements-dev.txt`; `validate_esu.py` also needs the MATLAB example files
 (set `ESU_MATLAB_DIR`).
 
