@@ -309,8 +309,11 @@ def _category_pairs(f):
 
 
 def r_multiple(factors, p):
-    """r must be a multiple of this number: lcm of p and the number of category
-    pairs of each Nominal/UDiscrete factor with > 2 values (as in Fac_Sampler.m)."""
+    """r for exact balance: lcm of p and the number of category pairs of each
+    Nominal/UDiscrete factor with > 2 values (the rule of Fac_Sampler.m). With
+    such an r, every pair and its reverse is used the same number of times. Any
+    other r (even, a multiple of p) also works: the pairs are then picked at
+    random, so the categories are used about equally, not exactly."""
     m = p
     for f in factors:
         if _uses_pairs(f):
@@ -333,7 +336,8 @@ def map_sample(unit, factors, p, rng=None):
     Nominal and UDiscrete factors with > 2 values follow CATEGORICAL.m and
     UDisEven/UDisOdd.m: each trajectory gets one pair of categories, the factor
     takes the first category before its step and the second after it, and the
-    pairs (and their reverses) are spread evenly over the trajectories. The
+    pairs (and their reverses) are spread evenly over the trajectories; the
+    spread is exact when r is a multiple of r_multiple(factors, p). The
     category change is placed at each trajectory's own step for that factor."""
     rng = np.random.default_rng() if rng is None else rng
     unit = np.asarray(unit, float)
@@ -341,9 +345,6 @@ def map_sample(unit, factors, p, rng=None):
     if len(factors) != d:
         raise ValueError(f"{len(factors)} factors but the sample has {d} columns")
     r = n // (d + 1)
-    m = r_multiple(factors, p)
-    if r % m:
-        raise ValueError(f"r ({r}) must be a multiple of {m} for these factors")
     real = np.empty_like(unit)
     ee_mul = np.ones((d, r))
     nominal = np.array([f["dist"] == "Nominal" for f in factors])

@@ -239,7 +239,8 @@ def test_continuous_distributions():
 
 def test_pair_factors():
     """Nominal and UDiscrete (> 2 values): one category pair per trajectory, the
-    change at the factor's own step, pairs and reversed pairs used equally."""
+    change at the factor's own step, pairs and reversed pairs used equally when
+    r is a multiple of r_multiple; any other r also gives valid trajectories."""
     rng = np.random.default_rng(5)
     factors = [esu.make_factor("x", lo=0, hi=1),
                esu.make_factor("nom4", "Nominal", values=[10, 20, 30, 40]),   # 6 pairs
@@ -248,12 +249,14 @@ def test_pair_factors():
     p = 4
     r = esu.r_multiple(factors, p)
     assert r == 60, r
-    try:
-        esu.map_sample(esu.esu_sample(4, 8, p, rng), factors, p, rng)
-        raise AssertionError("r = 8 must be refused")
-    except ValueError:
-        pass
     d = len(factors)
+    for r_small in (8, 12):                            # fewer trajectories than pairs
+        u = esu.esu_sample(d, r_small, p, rng)
+        x, _, _ = esu.map_sample(u, factors, p, rng)
+        for k in range(r_small * d):                   # rows except each trajectory's last
+            t, i = divmod(k, d)
+            a, b = t * (d + 1) + i, t * (d + 1) + i + 1
+            assert np.array_equal(np.nonzero(x[b] != x[a])[0], np.nonzero(u[b] != u[a])[0]), (r_small, t, i)
     unit = esu.esu_sample(d, r, p, rng)
     real, ee_mul, nominal = esu.map_sample(unit, factors, p, rng)
     assert list(nominal) == [False, True, False, False], nominal

@@ -61,8 +61,9 @@ def cmd_sample(a):
     d = len(names)
     m = esu.r_multiple(factors, a.p)
     if a.r % m:
-        sys.exit(f"--r must be a multiple of {m} for these factors (p and the "
-                 f"category pairs of Nominal/UDiscrete factors); try --r {m * -(-a.r // m)}")
+        print(f"note: the category pairs of the Nominal/UDiscrete factors are picked at "
+              f"random, so the categories are used about equally, not exactly "
+              f"(exact balance needs --r a multiple of {m})")
     rng = np.random.default_rng(a.seed)
     unit = esu.esu_sample(d, a.r, a.p, rng)
     real, ee_mul, nominal = esu.map_sample(unit, factors, a.p, rng)

@@ -51,8 +51,6 @@ def model(x):
 
 # 3. Sampling design
 p, r = 8, 16                                          # levels, trajectories
-if r % esu.r_multiple(factors, p):
-    sys.exit(f"r must be a multiple of {esu.r_multiple(factors, p)}")
 rng = np.random.default_rng(1)                        # seed -> repeatable sample
 unit = esu.esu_sample(d, r, p, rng)                   # (r*(d+1)) x d, in [0, 1]
 real, ee_mul, nominal = esu.map_sample(unit, factors, p, rng)   # real factor values
