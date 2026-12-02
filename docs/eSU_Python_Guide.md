@@ -53,7 +53,7 @@ itself is one file, `esu.py`. The other files are examples, tests and this guide
 | `tests/test_esu.py` | Tests of the sampler and of the EE calculation (Section 11). |
 | `tests/validate_esu.py`, `tests/validate_salib.py` | Comparisons with the MATLAB package and with SALib. |
 | `requirements.txt` | The Python packages you need. |
-| `LICENSE`, `CITATION.cff` | MIT license; how to cite. |
+| `LICENSE`, `CITATION.cff` | License (CC BY-ND 4.0); how to cite. |
 
 ## 2.2 Installation
 

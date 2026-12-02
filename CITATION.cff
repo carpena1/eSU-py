@@ -6,7 +6,7 @@ authors:
     given-names: Yogesh P.
   - family-names: Muñoz-Carpena
     given-names: Rafael
-license: MIT
+license: CC-BY-ND-4.0
 repository-code: "https://github.com/carpena1/eSU-py"
 url: "https://abe.ufl.edu/carpena/software/morris-su-sampling/"
 references:

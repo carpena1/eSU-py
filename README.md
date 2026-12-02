@@ -107,4 +107,6 @@ The full reference list is in the user guide.
 
 ## License
 
-[MIT](LICENSE)
+[Creative Commons Attribution-NoDerivatives 4.0 International (CC BY-ND 4.0)](LICENSE).
+You may use and share eSU-py unchanged, with credit to the authors. You may change
+it for your own work, but you may not share changed versions.
