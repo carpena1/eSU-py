@@ -299,7 +299,7 @@ The program writes two files:
 | Option | Default | Meaning |
 |---|---|---|
 | `--p` | 8 | Number of levels. Must be even. |
-| `--r` | 16 | Number of trajectories. Must be a multiple of `p`. With categorical factors, a multiple of a larger number gives exact balance (Section 8.1). |
+| `--r` | 16 | Number of trajectories. Must be a multiple of `p`. You choose it; it sets the number of model runs, $r(d+1)$. With discrete factors, the program prints how evenly their values are used at this $r$ (Section 8.1). |
 | `--seed` | none | Random seed. The same seed gives the same sample. Without a seed, each call gives a new sample. |
 | `--out` | `esu_sample.csv` | Name of the sample file. |
 | `--design` | `esu_design.json` | Name of the design file. |
@@ -487,8 +487,8 @@ soil,Nominal,,,,,,,1;2;3,
 dummy,Uniform,0,1,,,,,,
 ```
 
-Try it from `examples/` ($r$ = 24 gives an exact balance of the `soil`
-categories, see below):
+Try it from `examples/` (with $r$ = 24, every pair of `soil` categories is used
+the same number of times, see below):
 
 ```bash
 python ../esu_files.py sample factors_dist.csv --p 8 --r 24 --seed 1
@@ -516,33 +516,54 @@ gives the same sample. In a `.fac` file, a `Uniform`, `LogUniform` or
   cut into parts with the probabilities of the values. $u$ selects the part.
 - `Nominal` and `UDiscrete` with **more than 2 values** use **pairs** of
   values, as in the MATLAB package. Each trajectory gets one pair. The factor
-  has the first value before its step and the second value after it. The
-  pairs, and the same pairs in the opposite direction, are spread over the
-  trajectories. `Nominal` uses all the pairs of categories. `UDiscrete` uses pairs
-  that are about half of the range apart.
+  has the first value before its step and the second value after it.
+  `Nominal` uses pairs of any two categories. `UDiscrete` uses pairs that are
+  about half of the range apart.
 
-This has three consequences:
+This has four consequences:
 
-1. **Exact balance needs a special $r$.** Every pair (and its reverse) is used
-   the same number of times only when $r$ is a multiple of the least common
-   multiple of $p$ and the number of pairs of each such factor. A `Nominal`
-   factor with $n$ values has $n(n-1)/2$ pairs. A `UDiscrete` factor has $n$
-   pairs ($n$ even) or $2n$ pairs ($n$ odd). For example, $p = 8$ and a
-   3-category soil factor give $r$ = 24, 48, …. In Python, use
-   `esu.r_multiple(factors, p)`.
+1. **The sampler is balanced.** You choose $r$. For that $r$, the program
+   uses the values of each such factor as equally as possible, in two steps:
+   - It chooses the pairs so that every value is in about the same number of
+     trajectories. So every value gets about the same number of elementary
+     effects.
+   - It places the pairs on the trajectories, and chooses their direction
+     ($a \to b$ or $b \to a$), so that every value is in about the same
+     number of model runs. (The step of a factor can be early or late in a
+     trajectory. So the two values of a pair can fill, for example, 1 and 7 of
+     the 8 runs.)
 
-   This number grows fast. With several factors of many categories it can be
-   thousands of trajectories (for example 27,720 for eight factors with 3 to 11
-   categories). Then use a normal $r$ (even and a multiple of $p$). The program
-   picks the pairs at random, so each category is used about equally, not
-   exactly. `esu_files.py` prints a note in this case. The MATLAB package
-   requires the multiple.
-2. **`UDiscrete` effects are scaled.** The program multiplies each elementary
+   For example, a factor with 16 categories and $r$ = 32 (256 runs) gives
+   exactly 4 elementary effects and 15 to 17 runs for each category. Equal
+   use of the values matters when the sample also trains a metamodel. It
+   also makes $\mu$, $\mu^*$ and $\sigma$ more reliable. In a test model
+   with 7 discrete factors, the error of these measures for the discrete
+   factors was about 20 to 40% smaller than with random pairs, at $r$ = 32
+   and 64.
+   `esu_files.py sample` prints the balance of every discrete factor:
+
+   ```text
+   balance of the discrete factors (min-max per value):
+     koc              model runs 23-24, elementary effects 5-6
+     r_scenario-crop  model runs 15-17, elementary effects 4-4
+   ```
+
+   The MATLAB package picks the pairs at random. This program does not do that.
+2. **Every pair is used equally only at a special $r$.** This happens when
+   $r$ is a multiple of the least common multiple of $p$ and the number of
+   pairs of each such factor. A `Nominal` factor with $n$ values has
+   $n(n-1)/2$ pairs. A `UDiscrete` factor has $n$ pairs ($n$ even) or $2n$
+   pairs ($n$ odd). In Python, use `esu.r_multiple(factors, p)`. This number
+   grows fast (for example 7,920 for a 16-category factor and five
+   `UDiscrete` factors). You do not need it: with any $r$, the values stay
+   balanced, and some pairs are used once more than others. The MATLAB
+   package requires the multiple.
+3. **`UDiscrete` effects are scaled.** The program multiplies each elementary
    effect by $\Delta / (\lvert j-k \rvert/(n-1))$, where $j$ and $k$ are the
    positions of the two values in the list. So the effect is on the same scale
    as the effect of a continuous factor. (These are the multipliers in the
    MATLAB file `*_FacSamChar.txt`.)
-3. **`Nominal` effects are used as $\lvert EE \rvert$.** The categories have no
+4. **`Nominal` effects are used as $\lvert EE \rvert$.** The categories have no
    order, so the sign of the effect has no meaning. For these factors
    $\mu = \mu^*$, and the Monotonic flag is always `Y`: do not use it.
 
@@ -554,7 +575,7 @@ factors = esu.read_factors("factors_dist.csv")      # or a .fac file
 #                esu.make_factor("soil", "Nominal", values=[1, 2, 3]), ...]
 names = [f["name"] for f in factors]
 p = 8
-r = esu.r_multiple(factors, p)                       # exact balance; or any even multiple of p
+r = 16                                               # any even multiple of p
 rng = np.random.default_rng(1)
 unit = esu.esu_sample(len(factors), r, p, rng)
 real, ee_mul, nominal = esu.map_sample(unit, factors, p, rng)
@@ -651,7 +672,7 @@ from call to call.
 | `map_sample(unit, factors, p, rng=None)` | `(real, ee_mul, nominal)` for any distributions (Section 8.1): the sample in real units, the $d \times r$ effect multipliers, and a `True`/`False` array that marks the `Nominal` factors. |
 | `make_factor(name, dist="Uniform", lo, hi, p1, p2, p3, p4, values, weights)` | One factor (a dict). The arguments are the columns of Section 8.1. Raises `ValueError` for a missing or wrong parameter. |
 | `read_factors(path)` | The list of factors from a CSV file or a MATLAB `.fac` file (`read_factors_csv`, `read_fac`). |
-| `r_multiple(factors, p)` | The $r$ multiple that gives exact balance of the category pairs: $p$, or larger with `Nominal`/`UDiscrete` factors of more than 2 values. |
+| `r_multiple(factors, p)` | The $r$ multiple at which every category pair is used the same number of times: $p$, or larger with `Nominal`/`UDiscrete` factors of more than 2 values. Not required. |
 | `map_factor(u, f)` | The real values of one factor `f` for unit values `u` (no pairs; used by `map_sample`). |
 | `esu_delta(p)` | The step $\Delta = p/(2(p-1))$. |
 | `esu_levels(p)` | The $p$ grid levels $0, 1/(p-1), \ldots, 1$. |
@@ -700,8 +721,8 @@ The differences are:
 | Samplers | eSU and other trajectory samplers, radial eSU | eSU trajectories only |
 | Input | `.fac` factor file | `.fac` file, `factors.csv` (Section 8.1), or Python lists |
 | Order of the factor steps | The same order (factor 1, 2, …) in every trajectory | A random order in each trajectory |
-| Categorical pairs | The change of category is copied from earlier trajectories | The change is at each trajectory's own step for that factor (the same result when the order is the same) |
-| $r$ with categorical factors | Must be a multiple of the balance number (changed automatically) | Any even multiple of $p$; the balance number is a recommendation |
+| Categorical pairs | Picked at random; the change of category is copied from earlier trajectories | Balanced: chosen and placed so that every value gets about the same number of elementary effects and model runs; the change is at each trajectory's own step for that factor |
+| $r$ with categorical factors | Must be a multiple of the balance number (changed automatically) | Any even multiple of $p$ |
 | Time series measures and plots | Yes | No (Section 8.2) |
 | Samples | Random | Random, with the same properties (not the same numbers) |
 | Plot confidence intervals | Bootstrap, BCa | Bootstrap, percentile (the measures are exact; only the error bars differ a little) |
@@ -725,7 +746,8 @@ The nine tests check that:
 7. each continuous distribution gives the inverse CDF of scipy, and the
    weighted intervals and `NUDiscrete` values are correct,
 8. for `Nominal` and `UDiscrete` factors, each step still moves one factor, the
-   pairs are used equally, and the effect multipliers are correct,
+   pairs are used equally, every value is in the same number of model runs,
+   and the effect multipliers are correct,
 9. for a linear model, a `UDiscrete` factor gives the true effect, a `Nominal`
    factor gives $\lvert EE \rvert$, and a `Constant` factor gives 0.
 

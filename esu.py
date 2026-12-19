@@ -309,16 +309,118 @@ def _category_pairs(f):
 
 
 def r_multiple(factors, p):
-    """r for exact balance: lcm of p and the number of category pairs of each
-    Nominal/UDiscrete factor with > 2 values (the rule of Fac_Sampler.m). With
-    such an r, every pair and its reverse is used the same number of times. Any
-    other r (even, a multiple of p) also works: the pairs are then picked at
-    random, so the categories are used about equally, not exactly."""
+    """r at which every category pair is used the same number of times: lcm of p
+    and the number of category pairs of each Nominal/UDiscrete factor with > 2
+    values (the rule of Fac_Sampler.m). Not required: with any r (even, a
+    multiple of p) the balanced sampler of map_sample() uses the categories
+    equally; only the pairs are then used once more or once less."""
     m = p
     for f in factors:
         if _uses_pairs(f):
             m = math.lcm(m, len(_category_pairs(f)))
     return m
+
+
+def _pick_pairs(f, r, rng):
+    """r category pairs (r x 2, 1-based) from the pairs of factor f: every pair
+    r // npairs times, then the rest chosen one by one so that the categories
+    are used as equally as possible (ties broken at random)."""
+    Y = np.array(_category_pairs(f))
+    q, rest = divmod(r, len(Y))
+    use = np.bincount(np.tile(Y, (q, 1)).ravel(), minlength=len(f["values"]) + 1)
+    use = use.astype(float)
+    free = np.ones(len(Y), bool)
+    extra = []
+    for _ in range(rest):
+        c = np.flatnonzero(free)
+        ua, ub = use[Y[c, 0]], use[Y[c, 1]]
+        k = c[np.lexsort((rng.random(len(c)), ua + ub, np.maximum(ua, ub)))[0]]
+        free[k] = False
+        use[Y[k]] += 1
+        extra.append(k)
+    for _ in range(len(Y)):                             # repair: move one use from the
+        u = use[1:]                                     # most to the least used category
+        hi, lo = int(np.argmax(u)) + 1, int(np.argmin(u)) + 1
+        if u.max() - u.min() <= 1:
+            break
+        move = None
+        for i, k in enumerate(extra):
+            if hi in Y[k]:
+                x = Y[k][1] if Y[k][0] == hi else Y[k][0]
+                c = np.flatnonzero(free & (((Y[:, 0] == lo) & (Y[:, 1] == x))
+                                           | ((Y[:, 0] == x) & (Y[:, 1] == lo))))
+                if len(c):
+                    move = (i, k, c[0])
+                    break
+        if move is None:
+            break
+        i, k, k2 = move
+        free[k], free[k2] = True, False
+        use[Y[k]] -= 1
+        use[Y[k2]] += 1
+        extra[i] = k2
+    return np.vstack([np.tile(Y, (q, 1)), Y[extra]]).astype(int)
+
+
+def _assign_pairs(P, s, L, ncat, rng, n_cand=64, sweeps=50):
+    """Place the pairs P (r x 2) on the r trajectories and choose their direction
+    so that every category gets about the same number of model runs.
+
+    s[t] is the number of points of trajectory t before the factor's step, so
+    the first category of a pair fills s[t] runs and the second L - s[t] runs.
+    Starts from a random placement, then a local search flips the direction of
+    a trajectory's pair, or swaps the pairs of two trajectories, while this
+    lowers the sum of squared deviations of the run counts. The set of pairs
+    (so the number of elementary effects of each category) does not change."""
+    r = len(s)
+    P = P[rng.permutation(r)]
+    flip = rng.random(r) < 0.5
+    A = np.where(flip, P[:, 1], P[:, 0])               # category before the step
+    B = np.where(flip, P[:, 0], P[:, 1])               # category after the step
+    lo = s.astype(float)
+    hi = L - lo
+    D = (np.bincount(A, lo, ncat) + np.bincount(B, hi, ncat)) - r * L / (ncat - 1)
+    D[0] = 0.0                                          # categories are 1-based
+    for _ in range(sweeps):
+        better = False
+        for t in rng.permutation(r):
+            v = hi[t] - lo[t]                           # flip the direction of t
+            if 2 * v * (D[A[t]] - D[B[t]]) + 2 * v * v < -1e-9:
+                D[A[t]] += v
+                D[B[t]] -= v
+                A[t], B[t] = B[t], A[t]
+                better = True
+            if r < 2:
+                continue
+            u = rng.choice(r - 1, min(r - 1, n_cand), replace=False)
+            u = u + (u >= t)                            # other trajectories
+            m = len(u)
+            old_c = np.column_stack([np.full(m, A[t]), np.full(m, B[t]), A[u], B[u]])
+            old_v = -np.column_stack([np.full(m, lo[t]), np.full(m, hi[t]), lo[u], hi[u]])
+            best = (-1e-9, None)
+            for ft in (False, True):                    # direction of u's pair at t
+                for fu in (False, True):                # direction of t's pair at u
+                    xt, yt = (B[u], A[u]) if ft else (A[u], B[u])
+                    xu, yu = (B[t], A[t]) if fu else (A[t], B[t])
+                    cats = np.column_stack([old_c, xt, yt, np.full(m, xu), np.full(m, yu)])
+                    vals = np.column_stack([old_v, np.full(m, lo[t]), np.full(m, hi[t]),
+                                            lo[u], hi[u]])
+                    same = cats[:, :, None] == cats[:, None, :]
+                    dss = (2 * (D[cats] * vals).sum(1)
+                           + (same * vals[:, :, None] * vals[:, None, :]).sum((1, 2)))
+                    k = int(np.argmin(dss))
+                    if dss[k] < best[0]:
+                        best = (dss[k], (u[k], xt[k], yt[k], xu, yu))
+            if best[1] is not None:
+                uk, xt, yt, xu, yu = best[1]
+                for c, w in ((A[t], -lo[t]), (B[t], -hi[t]), (A[uk], -lo[uk]), (B[uk], -hi[uk]),
+                             (xt, lo[t]), (yt, hi[t]), (xu, lo[uk]), (yu, hi[uk])):
+                    D[c] += w
+                A[t], B[t], A[uk], B[uk] = xt, yt, xu, yu
+                better = True
+        if not better:
+            break
+    return np.column_stack([A, B])
 
 
 def map_sample(unit, factors, p, rng=None):
@@ -333,18 +435,21 @@ def map_sample(unit, factors, p, rng=None):
       nominal  boolean mask of Nominal factors (their EEs are used as |EE|)
     Pass all three to elementary_effects() with the real sample.
 
-    Nominal and UDiscrete factors with > 2 values follow CATEGORICAL.m and
-    UDisEven/UDisOdd.m: each trajectory gets one pair of categories, the factor
-    takes the first category before its step and the second after it, and the
-    pairs (and their reverses) are spread evenly over the trajectories; the
-    spread is exact when r is a multiple of r_multiple(factors, p). The
-    category change is placed at each trajectory's own step for that factor."""
+    Nominal and UDiscrete factors with > 2 values use the category pairs of
+    CATEGORICAL.m and UDisEven/UDisOdd.m: each trajectory gets one pair, and the
+    factor takes the first category before its step and the second after it.
+    The sampler is balanced (it replaces the random choice of pairs of the
+    MATLAB code): the pairs are chosen so that every category is in about the
+    same number of trajectories (elementary effects), and they are placed on the
+    trajectories, in the direction that makes the number of model runs of every
+    category about the same (_pick_pairs, _assign_pairs)."""
     rng = np.random.default_rng() if rng is None else rng
     unit = np.asarray(unit, float)
     n, d = unit.shape
     if len(factors) != d:
         raise ValueError(f"{len(factors)} factors but the sample has {d} columns")
-    r = n // (d + 1)
+    L = d + 1
+    r = n // L
     real = np.empty_like(unit)
     ee_mul = np.ones((d, r))
     nominal = np.array([f["dist"] == "Nominal" for f in factors])
@@ -352,20 +457,14 @@ def map_sample(unit, factors, p, rng=None):
         if not _uses_pairs(f):
             real[:, j] = map_factor(unit[:, j], f)
             continue
-        Y = _category_pairs(f)
-        n1 = min(r, len(Y))
-        z = rng.choice(len(Y), n1, replace=False)
+        blocks = unit[:, j].reshape(r, L)
+        after = blocks != blocks[:, :1]                 # points after the factor's step
+        s = after.argmax(axis=1)                        # points before the step
         vals = np.asarray(f["values"], float)
-        for t in range(r):
-            k = t % (2 * n1)
-            a, b = Y[z[k % n1]]
-            if k >= n1:                                # second half: reversed pairs
-                a, b = b, a
-            col = unit[t * (d + 1):(t + 1) * (d + 1), j]
-            real[t * (d + 1):(t + 1) * (d + 1), j] = np.where(col != col[0],
-                                                              vals[b - 1], vals[a - 1])
-            if f["dist"] == "UDiscrete":
-                ee_mul[j, t] = esu_delta(p) / (abs(a - b) / (len(vals) - 1))
+        AB = _assign_pairs(_pick_pairs(f, r, rng), s, L, len(vals) + 1, rng)
+        real[:, j] = np.where(after, vals[AB[:, 1:] - 1], vals[AB[:, :1] - 1]).ravel()
+        if f["dist"] == "UDiscrete":
+            ee_mul[j] = esu_delta(p) / (np.abs(AB[:, 0] - AB[:, 1]) / (len(vals) - 1))
     return real, ee_mul, nominal
 
 

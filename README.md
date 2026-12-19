@@ -73,7 +73,10 @@ same order.
 **Other distributions:** add the columns `dist,p1,p2,p3,p4,values,weights` to the
 factor file (see [examples/factors_dist.csv](examples/factors_dist.csv)), or give a
 MATLAB/SimLab `.fac` file instead. The user guide (Section 8.1) lists all the
-distributions and their parameters.
+distributions and their parameters. Discrete and categorical factors are sampled
+in a balanced way: for the `--r` you choose, every value gets about the same
+number of model runs and elementary effects (useful when the sample also trains
+a metamodel).
 
 ## Repository contents
 

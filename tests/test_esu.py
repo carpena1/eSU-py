@@ -239,8 +239,9 @@ def test_continuous_distributions():
 
 def test_pair_factors():
     """Nominal and UDiscrete (> 2 values): one category pair per trajectory, the
-    change at the factor's own step, pairs and reversed pairs used equally when
-    r is a multiple of r_multiple; any other r also gives valid trajectories."""
+    change at the factor's own step; with r a multiple of r_multiple every pair is
+    used equally and every category gets the same number of model runs (balanced
+    sampler); any other r also gives valid trajectories."""
     rng = np.random.default_rng(5)
     factors = [esu.make_factor("x", lo=0, hi=1),
                esu.make_factor("nom4", "Nominal", values=[10, 20, 30, 40]),   # 6 pairs
@@ -268,9 +269,11 @@ def test_pair_factors():
             for i in range(d):                         # one factor per step, same as unit
                 assert np.array_equal(np.nonzero(rt[i + 1] != rt[i])[0],
                                       np.nonzero(ut[i + 1] != ut[i])[0]), (j, t, i)
-            pairs.append((rt[0, j], rt[-1, j]))
+            pairs.append(sorted((rt[0, j], rt[-1, j])))
         _, counts = np.unique(np.array(pairs), axis=0, return_counts=True)
         assert len(set(counts)) == 1, f"factor {j}: pairs not used equally {counts}"
+        runs = [np.sum(real[:, j] == v) for v in factors[j]["values"]]
+        assert len(set(runs)) == 1, f"factor {j}: categories not used equally {runs}"
     delta = esu.esu_delta(p)
     vals = np.array(factors[2]["values"])
     for t in range(r):                                 # UDiscrete multiplier (UDisOdd.m)

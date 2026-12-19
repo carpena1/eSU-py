@@ -59,11 +59,6 @@ def cmd_sample(a):
         sys.exit(f"{a.factors}: the file ends before all factors are read")
     names = [f["name"] for f in factors]
     d = len(names)
-    m = esu.r_multiple(factors, a.p)
-    if a.r % m:
-        print(f"note: the category pairs of the Nominal/UDiscrete factors are picked at "
-              f"random, so the categories are used about equally, not exactly "
-              f"(exact balance needs --r a multiple of {m})")
     rng = np.random.default_rng(a.seed)
     unit = esu.esu_sample(d, a.r, a.p, rng)
     real, ee_mul, nominal = esu.map_sample(unit, factors, a.p, rng)
@@ -78,7 +73,30 @@ def cmd_sample(a):
         design["ee_mul"] = ee_mul.round(10).tolist()
     Path(a.design).write_text(json.dumps(design, indent=2))
     print(f"{a.r} trajectories x {d + 1} points = {real.shape[0]} model runs")
+    show_balance(factors, real, a.r, esu.r_multiple(factors, a.p))
     print(f"wrote {out} and {a.design}")
+
+
+def show_balance(factors, real, r, m):
+    """Print how evenly the values of the discrete factors are used."""
+    disc = [j for j, f in enumerate(factors) if f["dist"] in ("Nominal", "UDiscrete", "NUDiscrete")]
+    if not disc:
+        return
+    L = real.shape[0] // r
+    w = max(len(factors[j]["name"]) for j in disc)
+    print("balance of the discrete factors (min-max per value):")
+    for j in disc:
+        f = factors[j]
+        runs = [int(np.sum(real[:, j] == v)) for v in f["values"]]
+        line = f"  {f['name']:<{w}}  model runs {min(runs)}-{max(runs)}"
+        if esu._uses_pairs(f):                         # elementary effects per value
+            ends = real[:, j].reshape(r, L)[:, [0, -1]]
+            ee = [int(np.sum((ends == v).any(axis=1))) for v in f["values"]]
+            line += f", elementary effects {min(ee)}-{max(ee)}"
+        print(line)
+    if r % m:
+        print(f"  (with --r a multiple of {m}, every category pair is also used "
+              f"the same number of times)")
 
 
 def cmd_analyze(a):
