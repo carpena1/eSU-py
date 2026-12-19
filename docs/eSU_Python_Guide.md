@@ -544,9 +544,32 @@ This has four consequences:
 
    ```text
    balance of the discrete factors (min-max per value):
-     koc              model runs 23-24, elementary effects 5-6
-     r_scenario-crop  model runs 15-17, elementary effects 4-4
+     koc              model runs 23-24, no. elementary effects 5-6
+     r_scenario-crop  model runs 15-17, no. elementary effects 4-4
+     spacial_dist     model runs 123-133
    ```
+
+   Each line gives, for one factor, the smallest and the largest count over
+   its values:
+
+   - **model runs**: the number of rows of the sample (model runs) that use
+     the value. This is the training data of a metamodel.
+   - **no. elementary effects**: the number of elementary effects (EEs) in
+     which the value takes part. Each trajectory gives one EE for the factor.
+     That EE compares two values: the value before the factor's step ($a$)
+     and the value after it ($b$). So $r$ trajectories give $2r$ uses of
+     values. For example, with $r$ = 32 there are 64 uses. A factor with 16
+     categories gets 64/16 = 4 for each category (`4-4`). A factor with 11
+     values gets 5.8 on average, so some values get 5 and some get 6
+     (`5-6`). This is as even as possible. $\mu^*$, $\mu$ and $\sigma$
+     are averages over the EEs. So a small range means that every value
+     counts about equally in the factor's measures.
+
+   The two counts differ because the factor can change value at any step
+   of a trajectory. So one value of a pair can fill, for example, 2 runs of
+   a trajectory and the other value 6 runs. A factor with only 2 values
+   (such as `spacial_dist` above) shows the model runs only: all its EEs
+   compare the same two values.
 
    The MATLAB package picks the pairs at random. This program does not do that.
 2. **Every pair is used equally only at a special $r$.** This happens when

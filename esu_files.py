@@ -92,7 +92,7 @@ def show_balance(factors, real, r, m):
         if esu._uses_pairs(f):                         # elementary effects per value
             ends = real[:, j].reshape(r, L)[:, [0, -1]]
             ee = [int(np.sum((ends == v).any(axis=1))) for v in f["values"]]
-            line += f", elementary effects {min(ee)}-{max(ee)}"
+            line += f", no. elementary effects {min(ee)}-{max(ee)}"
         print(line)
     if r % m:
         print(f"  (with --r a multiple of {m}, every category pair is also used "
