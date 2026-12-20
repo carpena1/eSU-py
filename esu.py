@@ -27,6 +27,7 @@ User guide: docs/eSU_Python_Guide.md (or .pdf).
 import csv
 import itertools
 import math
+import warnings
 from statistics import NormalDist
 
 import numpy as np
@@ -652,6 +653,8 @@ def ee_plot(mu_star, mu, sigma, EE, labels, title, out_png, n_label=None,
       right : mu  vs sigma, with the mu = +/-2 sigma/sqrt(r) (2*SEM) lines
     Monotonic factors (mu*=|mu|) are filled circles, others asterisks; golden
     bars show bootstrap 95% CIs on both axes. Saves `out_png`.
+    A factor with fewer than 3 finite EEs gets no bars: a bootstrap CI from
+    1 or 2 values is not meaningful (a warning gives the number of such factors).
 
     Which factors are annotated: if `label_mask` (a boolean array over factors)
     is given, only those are labelled (e.g. the important factors kept for
@@ -673,27 +676,35 @@ def ee_plot(mu_star, mu, sigma, EE, labels, title, out_png, n_label=None,
     else:
         lbl_idx = list(order[:(d if n_label is None else n_label)])
 
-    # bootstrap CIs (asymmetric, as half-widths) per factor
+    # bootstrap CIs (asymmetric, as half-widths) per factor. The half-widths
+    # are clipped at 0: with few EEs, or with measures read back rounded from
+    # a file, a CI bound can fall a little inside the point estimate.
     musL = np.full(d, np.nan); musU = np.full(d, np.nan)
     muL = np.full(d, np.nan); muU = np.full(d, np.nan)
     sigL = np.full(d, np.nan); sigU = np.full(d, np.nan)
-    for j in range(d):
+    nfin = np.isfinite(EE).sum(axis=1)
+    for j in np.flatnonzero(nfin >= 3):
         lo, hi = bootstrap_ci(np.abs(EE[j]), np.mean, rng=rng)
         musL[j], musU[j] = mu_star[j] - lo, hi - mu_star[j]
         lo, hi = bootstrap_ci(EE[j], np.mean, rng=rng)
         muL[j], muU[j] = mu[j] - lo, hi - mu[j]
         lo, hi = bootstrap_ci(EE[j], lambda v: np.std(v, ddof=1), rng=rng)
         sigL[j], sigU[j] = sigma[j] - lo, hi - sigma[j]
+    musL, musU, muL, muU, sigL, sigU = (np.maximum(np.nan_to_num(a), 0)
+                                        for a in (musL, musU, muL, muU, sigL, sigU))
+    if (nfin < 3).any():
+        warnings.warn(f"ee_plot: {(nfin < 3).sum()} of {d} factors have fewer than "
+                      "3 finite elementary effects; they are drawn without CI bars")
 
     gold = "#EDB120"
     fig, (axL, axR) = plt.subplots(1, 2, figsize=(13, 6.2))
 
     # ---- left: mu* - sigma ----
-    dmax = np.nanmax([np.nanmax(mu_star + np.nan_to_num(musU)),
-                      np.nanmax(sigma + np.nan_to_num(sigU))]) * 1.3
+    dmax = np.nanmax([np.nanmax(mu_star + musU),
+                      np.nanmax(sigma + sigU)]) * 1.3
     dmax = dmax if np.isfinite(dmax) and dmax > 0 else 1.0
-    axL.errorbar(mu_star, sigma, xerr=[np.nan_to_num(musL), np.nan_to_num(musU)],
-                 yerr=[np.nan_to_num(sigL), np.nan_to_num(sigU)],
+    axL.errorbar(mu_star, sigma, xerr=[musL, musU],
+                 yerr=[sigL, sigU],
                  fmt="none", ecolor=gold, lw=1, zorder=1)
     axL.scatter(mu_star[~mono], sigma[~mono], marker="*", c="b", s=55,
                 label="non-monotonic", zorder=2)
@@ -710,11 +721,11 @@ def ee_plot(mu_star, mu, sigma, EE, labels, title, out_png, n_label=None,
     axL.grid(True, color="#eee"); axL.legend(loc="upper right", fontsize=8)
 
     # ---- right: mu - sigma ----
-    dr = np.nanmax([np.nanmax(np.abs(mu) + np.nan_to_num(muU)),
-                    np.nanmax(sigma + np.nan_to_num(sigU))]) * 1.3
+    dr = np.nanmax([np.nanmax(np.abs(mu) + muU),
+                    np.nanmax(sigma + sigU)]) * 1.3
     dr = dr if np.isfinite(dr) and dr > 0 else 1.0
-    axR.errorbar(mu, sigma, xerr=[np.nan_to_num(muL), np.nan_to_num(muU)],
-                 yerr=[np.nan_to_num(sigL), np.nan_to_num(sigU)],
+    axR.errorbar(mu, sigma, xerr=[muL, muU],
+                 yerr=[sigL, sigU],
                  fmt="none", ecolor=gold, lw=1, zorder=1)
     axR.scatter(mu[~mono], sigma[~mono], marker="*", c="b", s=55,
                 label="non-monotonic", zorder=2)

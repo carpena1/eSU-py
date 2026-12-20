@@ -306,6 +306,29 @@ def test_discrete_effects():
     assert np.all(EE[3] == 0), "constant factor -> EE = 0"
 
 
+def test_plot_few_effects():
+    """ee_plot must not fail when factors have only 1-2 finite EEs and the
+    measures are read back rounded (CUENCA 3GA case): no negative bar lengths."""
+    import os, tempfile, warnings
+    EE = np.full((3, 16), np.nan)
+    EE[0] = np.linspace(-1, 2, 16)               # 16 finite EEs
+    EE[1, :2] = [0.123456789, 1.45678912]         # 2 finite EEs
+    EE[2, 0] = 0.5                                # 1 finite EE
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")              # std of 1 value -> nan
+        mu_star, mu, sigma = esu.ee_measures(EE)
+    # with 2 EEs the bootstrap CI upper bound of sigma is sigma itself; a value
+    # read back rounded from a file can be a little above it
+    sigma = sigma * (1 + 1e-6)
+    out = os.path.join(tempfile.mkdtemp(), "few.png")
+    with warnings.catch_warnings(record=True) as w:
+        warnings.simplefilter("always")
+        esu.ee_plot(mu_star, mu, sigma, EE, ["a", "b", "c"], "t", out,
+                    rng=np.random.default_rng(0))
+    assert os.path.exists(out)
+    assert any("2 of 3 factors" in str(x.message) for x in w), [str(x.message) for x in w]
+
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     fail = 0

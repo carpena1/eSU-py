@@ -419,7 +419,10 @@ Two cautions:
 intervals for $\mu^*$, $\mu$ and $\sigma$ (100 resamples of the $r$ elementary
 effects). Wide bars mean the estimate is uncertain. If the bars of two factors
 overlap a lot, the sample cannot tell which one is more important. Increase $r$
-if you need that order.
+if you need that order. A factor with fewer than 3 finite elementary effects
+(for example, because many model runs failed) gets no bars, and `ee_plot`
+gives a warning with the number of such factors. A bootstrap interval from 1
+or 2 values is not meaningful.
 
 **Labels.** By default the plot labels all factors. With many factors, use
 `n_label` (label the top factors by $\mu^*$) or `label_mask` (label a chosen
